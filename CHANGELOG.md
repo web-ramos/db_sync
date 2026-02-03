@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-02-04
+
 ### Added
 
 - [API] REST API for config, scripts, and dumps management
