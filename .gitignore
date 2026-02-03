@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+bun.lockb
+
+# Ramos folder (user-specific configs and scripts)
+ramos/
+
+# Environment & Secrets
+.env
+.env.*
+*.env
+ramos/config.json
+
+# SQL Dumps
+*.sql
+ramos/db-scripts/*.sql
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Claude Code
+.claude/
+.mcp.json
+CLAUDE.md
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Docker Compose (user-specific)
+docker-compose.yml
+
+# Build
+dist/
+build/

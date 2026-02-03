@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DB Sync UI</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <!-- CodeMirror -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/default.min.css">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --terminal-bg: #1e1e1e;
+      --terminal-text: #d4d4d4;
+    }
+    [data-bs-theme="dark"] {
+      --terminal-bg: #0d1117;
+      --terminal-text: #c9d1d9;
+    }
+    .terminal {
+      background: var(--terminal-bg);
+      color: var(--terminal-text);
+      font-family: 'Consolas', 'Monaco', monospace;
+      font-size: 13px;
+      padding: 1rem;
+      height: 400px;
+      overflow-y: auto;
+      border-radius: 4px;
+    }
+    .terminal .stdout { color: var(--terminal-text); }
+    .terminal .stderr { color: #f14c4c; }
+    .terminal .info { color: #3794ff; }
+    .terminal .success { color: #89d185; }
+    .script-item { cursor: pointer; transition: background 0.15s; }
+    .script-item:hover { background: var(--bs-tertiary-bg); }
+    .script-item.active { background: var(--bs-secondary-bg); }
+    .password-field { font-family: monospace; }
+    .nav-tabs .nav-link { cursor: pointer; }
+    .badge-dangerous { background: transparent; }
+    svg[data-lucide] { display: inline-block; vertical-align: -0.2em; }
+    .CodeMirror { height: 500px; font-size: 14px; }
+    .theme-toggle { cursor: pointer; font-size: 1.2rem; }
+    .script-meta { font-size: 0.85rem; }
+    .script-meta .badge { font-size: 0.7rem; }
+  </style>
+</head>
+<body>
+  <div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h4 class="mb-0">DB Sync UI</h4>
+      <div class="d-flex align-items-center gap-2">
+        <span class="theme-toggle" onclick="toggleTheme()" title="Toggle theme"><i data-lucide="sun-moon"></i></span>
+      </div>
+    </div>
+
+    <ul class="nav nav-tabs mb-3" id="mainTabs">
+      <li class="nav-item">
+        <a class="nav-link active" data-tab="scripts">Scripts</a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" data-tab="credentials">Credentials</a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" data-tab="editor">Editor</a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" data-tab="dumps">Dumps</a>
+      </li>
+    </ul>
+
+    <!-- Scripts Tab -->
+    <div id="tab-scripts" class="tab-content">
+      <div class="row">
+        <div class="col-md-4">
+          <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+              <span>Available Scripts</span>
+              <button class="btn btn-sm btn-outline-primary" onclick="loadScripts()">Refresh</button>
+            </div>
+            <div class="list-group list-group-flush" id="scriptList">
+              <!-- Scripts loaded here -->
+            </div>
+          </div>
+        </div>
+        <div class="col-md-8">
+          <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+              <span>Output: <span id="currentScript">-</span></span>
+              <button class="btn btn-sm btn-danger" id="stopBtn" onclick="stopScript()" disabled>Stop</button>
+            </div>
+            <div class="card-body p-0">
+              <div class="terminal" id="terminal"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Credentials Tab -->
+    <div id="tab-credentials" class="tab-content" style="display: none;">
+      <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>Database Credentials</span>
+          <div>
+            <button class="btn btn-sm btn-outline-secondary me-2" onclick="togglePasswords()">Show/Hide</button>
+            <button class="btn btn-sm btn-primary" onclick="saveCredentials()">Save</button>
+          </div>
+        </div>
+        <div class="card-body" id="credentialsContainer">
+          <!-- Credentials groups rendered here -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Editor Tab -->
+    <div id="tab-editor" class="tab-content" style="display: none;">
+      <div class="row">
+        <div class="col-md-3">
+          <div class="card">
+            <div class="card-header">Scripts</div>
+            <div class="list-group list-group-flush" id="editorScriptList"></div>
+          </div>
+          <button class="btn btn-outline-primary w-100 mt-2" onclick="newScript()">+ New Script</button>
+        </div>
+        <div class="col-md-9">
+          <div class="card">
+            <div class="card-header">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <input type="text" class="form-control form-control-sm w-auto" id="editorFileName" placeholder="script-name.sh">
+                <div>
+                  <button class="btn btn-sm btn-outline-info me-1" onclick="checkSyntax()">Check Syntax</button>
+                  <button class="btn btn-sm btn-outline-secondary me-1" onclick="cancelEdit()">Cancel</button>
+                  <button class="btn btn-sm btn-danger me-1" onclick="deleteScript()">Delete</button>
+                  <button class="btn btn-sm btn-primary" onclick="saveScript()">Save</button>
+                </div>
+              </div>
+              <!-- Script Metadata -->
+              <div class="row g-2 script-meta">
+                <div class="col-md-4">
+                  <input type="text" class="form-control form-control-sm" id="metaName" placeholder="Display Name">
+                </div>
+                <div class="col-md-4">
+                  <input type="text" class="form-control form-control-sm" id="metaDescription" placeholder="Description">
+                </div>
+                <div class="col-md-2">
+                  <select class="form-select form-select-sm" id="metaSource">
+                    <option value="">Source DB</option>
+                  </select>
+                </div>
+                <div class="col-md-2">
+                  <select class="form-select form-select-sm" id="metaTarget">
+                    <option value="">Target DB</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="card-body p-0">
+              <textarea id="editorContent"></textarea>
+            </div>
+            <div class="card-footer" id="syntaxResult" style="display: none;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dumps Tab -->
+    <div id="tab-dumps" class="tab-content" style="display: none;">
+      <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>SQL Dump Files</span>
+          <button class="btn btn-sm btn-outline-primary" onclick="loadDumps()">Refresh</button>
+        </div>
+        <div class="card-body">
+          <table class="table table-hover" id="dumpsTable">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Size</th>
+                <th>Modified</th>
+                <th style="width: 150px;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="dumpsList">
+              <!-- Dumps loaded here -->
+            </tbody>
+          </table>
+          <div id="dumpsEmpty" class="text-center text-muted py-4" style="display: none;">
+            No SQL dump files found
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CodeMirror -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/shell/shell.min.js"></script>
+
+  <script>
+    // === State ===
+    const state = {
+      scripts: [],
+      dumps: [],
+      config: { scripts: {}, databases: {} },
+      passwordsVisible: false,
+      ws: null,
+      editor: null
+    };
+
+    // === API Helper ===
+    async function api(method, path, body) {
+      const res = await fetch(`/api/${path}`, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined
+      });
+      return res.ok ? res.json() : Promise.reject(await res.json());
+    }
+
+    // === DOM Helpers ===
+    const $ = (id) => document.getElementById(id);
+    const escapeHtml = (text) => {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    };
+    const formatSize = (bytes) => {
+      if (bytes === 0) return '0 B';
+      const k = 1024, sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    };
+    const formatDate = (iso) => iso ? new Date(iso).toLocaleString() : '-';
+
+    // === Icons ===
+    const icon = {
+      warning: '<i data-lucide="triangle-alert" class="text-warning" style="width:16px;height:16px"></i>',
+      download: '<i data-lucide="download" style="width:14px;height:14px"></i>',
+      trash: '<i data-lucide="trash-2" style="width:14px;height:14px"></i>',
+      play: '<i data-lucide="play" style="width:14px;height:14px"></i>',
+      prod: '<i data-lucide="circle" class="text-danger" style="width:10px;height:10px;fill:currentColor"></i>',
+      local: '<i data-lucide="circle" class="text-success" style="width:10px;height:10px;fill:currentColor"></i>'
+    };
+
+    // === Templates ===
+    const tpl = {
+      scriptItem: (s) => {
+        const meta = s.meta, name = meta?.name || s.name;
+        const dangerous = meta?.dangerous ? `<span class="badge badge-dangerous">${icon.warning}</span>` : '';
+        const flow = meta?.source && meta?.target ? `${meta.source} → ${meta.target}`
+          : meta?.source ? `${meta.source} (dump)` : '';
+        return `
+          <div class="list-group-item script-item d-flex justify-content-between align-items-center" onclick="runScript('${s.name}')">
+            <div>
+              <strong>${name}</strong> ${dangerous}
+              <small class="text-muted d-block">${meta?.description || ''}</small>
+              ${flow ? `<small class="text-muted">${flow}</small>` : ''}
+            </div>
+            <button class="btn btn-sm btn-success">${icon.play}</button>
+          </div>`;
+      },
+      editorScriptItem: (s) => {
+        const name = s.meta?.name || s.name;
+        return `<a class="list-group-item list-group-item-action" onclick="loadScript('${s.name}')">${name}</a>`;
+      },
+      dumpRow: (d) => `
+        <tr>
+          <td><code>${escapeHtml(d.name)}</code></td>
+          <td>${formatSize(d.size)}</td>
+          <td>${formatDate(d.modified)}</td>
+          <td>
+            <a href="/api/dumps/${encodeURIComponent(d.name)}/download" class="btn btn-sm btn-outline-primary me-1">${icon.download}</a>
+            <button class="btn btn-sm btn-outline-danger" onclick="deleteDump('${escapeHtml(d.name)}')">${icon.trash}</button>
+          </td>
+        </tr>`,
+      credentialGroup: (prefix, db, colorClass) => {
+        const badge = db.status === 'DEACTIVATED' ? '<span class="badge bg-secondary ms-2">DEACTIVATED</span>' : '';
+        const fields = ['host', 'port', 'user', 'password', 'database', 'databases']
+          .filter(f => db[f] !== undefined)
+          .map(f => tpl.credentialRow(prefix, f, db[f])).join('');
+        return `
+          <div class="col-md-6 col-lg-4 mb-3">
+            <div class="card h-100">
+              <div class="card-header bg-${colorClass} bg-opacity-10 py-2">
+                <strong>${prefix}</strong> - ${db.name}${badge}
+              </div>
+              <div class="card-body p-2">
+                <table class="table table-sm table-borderless mb-0"><tbody>${fields}</tbody></table>
+              </div>
+            </div>
+          </div>`;
+      },
+      credentialRow: (prefix, field, value) => {
+        const type = field === 'password' && !state.passwordsVisible ? 'password' : 'text';
+        return `
+          <tr>
+            <td class="text-muted" style="width:80px;font-size:12px">${field.toUpperCase()}</td>
+            <td><input type="${type}" class="form-control form-control-sm password-field"
+                 data-prefix="${prefix}" data-field="${field}" value="${escapeHtml(String(value))}"></td>
+          </tr>`;
+      },
+      dbOption: (key, db) => {
+        const typeIcon = db.type === 'PROD' ? '●' : '○';
+        return `<option value="${key}">${typeIcon} ${key} - ${db.name}</option>`;
+      }
+    };
+
+    // === Theme ===
+    function toggleTheme() {
+      const theme = document.documentElement.dataset.bsTheme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.bsTheme = theme;
+      localStorage.setItem('theme', theme);
+      state.editor?.setOption('theme', theme === 'dark' ? 'dracula' : 'default');
+    }
+
+    // === Tabs ===
+    document.querySelectorAll('[data-tab]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.nav-link').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
+        $('tab-' + tab.dataset.tab).style.display = 'block';
+        if (tab.dataset.tab === 'editor') state.editor?.refresh();
+        if (tab.dataset.tab === 'dumps') loadDumps();
+      });
+    });
+
+    // === Scripts ===
+    async function loadScripts() {
+      state.scripts = await api('GET', 'scripts');
+      $('scriptList').innerHTML = state.scripts.map(tpl.scriptItem).join('');
+      $('editorScriptList').innerHTML = state.scripts.map(tpl.editorScriptItem).join('');
+      lucide.createIcons();
+    }
+
+    function runScript(name) {
+      state.ws?.close();
+      $('terminal').innerHTML = '';
+      const meta = state.scripts.find(s => s.name === name)?.meta;
+      $('currentScript').textContent = meta?.name || name;
+      $('stopBtn').disabled = false;
+
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      state.ws = new WebSocket(`${protocol}//${location.host}/ws/run/${name}`);
+
+      state.ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data), line = document.createElement('div');
+        if (msg.type === 'stdout') { line.className = 'stdout'; line.textContent = msg.data; }
+        else if (msg.type === 'stderr') { line.className = 'stderr'; line.textContent = msg.data; }
+        else if (msg.type === 'info') { line.className = 'info'; line.textContent = `[INFO] ${msg.message}`; }
+        else if (msg.type === 'exit') {
+          line.className = msg.code === 0 ? 'success' : 'stderr';
+          line.textContent = `[EXIT] Code ${msg.code}`;
+          $('stopBtn').disabled = true;
+        }
+        $('terminal').appendChild(line);
+        $('terminal').scrollTop = $('terminal').scrollHeight;
+      };
+      state.ws.onclose = () => $('stopBtn').disabled = true;
+    }
+
+    function stopScript() {
+      state.ws?.send(JSON.stringify({ action: 'kill' }));
+    }
+
+    // === Config & Credentials ===
+    async function loadConfig() {
+      state.config = await api('GET', 'config');
+      const opts = '<option value="">None</option>' +
+        Object.keys(state.config.databases).sort().map(k => tpl.dbOption(k, state.config.databases[k])).join('');
+      $('metaSource').innerHTML = opts;
+      $('metaTarget').innerHTML = opts;
+    }
+
+    function renderCredentials() {
+      const dbs = state.config.databases || {};
+      const prod = {}, local = {};
+      Object.keys(dbs).sort().forEach(k => dbs[k].type === 'PROD' ? prod[k] = dbs[k] : local[k] = dbs[k]);
+
+      $('credentialsContainer').innerHTML = `
+        <h5 class="text-danger mb-3"><i data-lucide="shield-alert" style="width:18px;height:18px"></i> Production</h5>
+        <div class="row">${Object.keys(prod).map(k => tpl.credentialGroup(k, prod[k], 'danger')).join('')}</div>
+        <h5 class="text-success mb-3 mt-4"><i data-lucide="home" style="width:18px;height:18px"></i> Local</h5>
+        <div class="row">${Object.keys(local).map(k => tpl.credentialGroup(k, local[k], 'success')).join('')}</div>`;
+      lucide.createIcons();
+    }
+
+    function togglePasswords() {
+      state.passwordsVisible = !state.passwordsVisible;
+      renderCredentials();
+    }
+
+    async function saveCredentials() {
+      document.querySelectorAll('[data-prefix][data-field]').forEach(input => {
+        const { prefix, field } = input.dataset;
+        if (state.config.databases[prefix]) {
+          state.config.databases[prefix][field] = field === 'port' ? parseInt(input.value, 10) || input.value : input.value;
+        }
+      });
+      await api('PUT', 'config', state.config);
+      alert('Credentials saved!');
+    }
+
+    // === Editor ===
+    async function loadScript(name) {
+      const data = await api('GET', `scripts/${name}`);
+      $('editorFileName').value = data.name;
+      state.editor.setValue(data.content);
+      const meta = data.meta || {};
+      $('metaName').value = meta.name || '';
+      $('metaDescription').value = meta.description || '';
+      $('metaSource').value = meta.source || '';
+      $('metaTarget').value = meta.target || '';
+      $('syntaxResult').style.display = 'none';
+    }
+
+    function newScript() {
+      $('editorFileName').value = 'new-script.sh';
+      state.editor.setValue('#!/bin/bash\nset -e\n\n# Your script here\n');
+      ['metaName', 'metaDescription', 'metaSource', 'metaTarget'].forEach(id => $(id).value = '');
+      $('syntaxResult').style.display = 'none';
+    }
+
+    function cancelEdit() {
+      $('editorFileName').value = '';
+      state.editor.setValue('');
+      ['metaName', 'metaDescription', 'metaSource', 'metaTarget'].forEach(id => $(id).value = '');
+      $('syntaxResult').style.display = 'none';
+    }
+
+    async function checkSyntax() {
+      const name = $('editorFileName').value;
+      await api('PUT', `scripts/${name}`, { content: state.editor.getValue() });
+      const result = await api('POST', `scripts/${name}/check`);
+      const div = $('syntaxResult');
+      div.style.display = 'block';
+      div.className = 'card-footer ' + (result.valid ? 'text-success' : 'text-danger');
+      div.textContent = result.valid ? '✓ Syntax OK' : '✗ ' + result.errors;
+    }
+
+    async function saveScript() {
+      const name = $('editorFileName').value;
+      if (!name.endsWith('.sh')) return alert('Script name must end with .sh');
+
+      const exists = state.scripts.some(s => s.name === name);
+      const meta = {
+        name: $('metaName').value || name.replace('.sh', ''),
+        description: $('metaDescription').value || '',
+        source: $('metaSource').value || null,
+        target: $('metaTarget').value || null,
+        dangerous: $('metaSource').value && state.config.databases[$('metaSource').value]?.type === 'PROD'
+      };
+
+      await api(exists ? 'PUT' : 'POST', exists ? `scripts/${name}` : 'scripts',
+        { name, content: state.editor.getValue(), meta });
+      if (exists) await api('PUT', `scripts/${name}/meta`, meta);
+
+      alert('Script saved!');
+      loadScripts();
+      loadConfig();
+    }
+
+    async function deleteScript() {
+      const name = $('editorFileName').value;
+      if (!confirm(`Delete ${name}?`)) return;
+      await api('DELETE', `scripts/${name}`);
+      alert('Script deleted!');
+      loadScripts();
+      loadConfig();
+      newScript();
+    }
+
+    // === Dumps ===
+    async function loadDumps() {
+      state.dumps = await api('GET', 'dumps');
+      $('dumpsEmpty').style.display = state.dumps.length ? 'none' : 'block';
+      $('dumpsList').innerHTML = state.dumps.map(tpl.dumpRow).join('');
+      lucide.createIcons();
+    }
+
+    async function deleteDump(name) {
+      if (!confirm(`Delete "${name}"?`)) return;
+      await api('DELETE', `dumps/${encodeURIComponent(name)}`);
+      loadDumps();
+    }
+
+    // === Init ===
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      state.editor = CodeMirror.fromTextArea($('editorContent'), {
+        mode: 'shell', lineNumbers: true, indentUnit: 2, tabSize: 2,
+        indentWithTabs: false, lineWrapping: true, matchBrackets: true
+      });
+      const theme = localStorage.getItem('theme') || 'light';
+      document.documentElement.dataset.bsTheme = theme;
+      state.editor.setOption('theme', theme === 'dark' ? 'dracula' : 'default');
+
+      loadConfig().then(() => { loadScripts(); renderCredentials(); });
+    });
+  </script>
+</body>
+</html>

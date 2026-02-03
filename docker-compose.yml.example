@@ -1,0 +1,27 @@
+services:
+  db_sync_ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: db_sync_ui
+    restart: unless-stopped
+    ports:
+      - "8765:3000"
+    environment:
+      - PORT=3000
+      - SCRIPTS_DIR=/app/db-scripts
+      - CONFIG_FILE=/app/config.json
+    volumes:
+      - "./data/db-scripts:/app/db-scripts"
+      - "./data/config.json:/app/config.json"
+    networks:
+      - sa_network
+    # Traefik labels (uncomment for staging)
+    # labels:
+    #   - "traefik.enable=true"
+    #   - "traefik.http.routers.dbsync.rule=Host(`dbsync.loc`)"
+    #   - "traefik.http.services.dbsync.loadbalancer.server.port=3000"
+
+networks:
+  sa_network:
+    external: true

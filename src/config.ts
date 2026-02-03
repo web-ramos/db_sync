@@ -1,0 +1,7 @@
+/**
+ * Application configuration and constants
+ */
+
+export const SCRIPTS_DIR = process.env.SCRIPTS_DIR || "./ramos/db-scripts";
+export const CONFIG_FILE = process.env.CONFIG_FILE || "./ramos/config.json";
+export const PORT = Number.parseInt(process.env.PORT || "3010", 10);

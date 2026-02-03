@@ -1,0 +1,30 @@
+# Git
+.git/
+.gitignore
+
+# Dependencies (will be installed in container)
+node_modules/
+
+# Documentation
+*.md
+LICENSE
+
+# IDE
+.idea/
+.vscode/
+.claude/
+
+# SQL Dumps
+*.sql
+ramos/db-scripts/*.sql
+
+# Environment files (mounted as volumes)
+ramos/
+.env*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
