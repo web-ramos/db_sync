@@ -27,10 +27,12 @@ describe("Scripts Routes", () => {
     files?: Record<string, string>;
     config?: ConfigData;
     killProcessResult?: boolean;
+    runningScript?: { name: string; startedAt: string; outputLines: number } | null;
   }) => {
     const files = options.files || { "migrate.sh": mockScriptContent, "backup.sh": "#!/bin/bash\necho backup" };
     const config = options.config || { ...mockConfig };
     const killProcessResult = options.killProcessResult ?? false;
+    const runningScript = options.runningScript ?? null;
 
     const app = new Hono();
 
@@ -110,6 +112,20 @@ describe("Scripts Routes", () => {
       // Simplified validation - just check if starts with shebang
       const valid = files[name].startsWith("#!/bin/bash");
       return c.json({ valid, errors: valid ? null : "Missing shebang" });
+    });
+
+    // GET /api/scripts/:name/status
+    app.get("/:name/status", (c) => {
+      const name = c.req.param("name");
+      if (runningScript && runningScript.name === name) {
+        return c.json({
+          running: true,
+          startedAt: runningScript.startedAt,
+          outputLines: runningScript.outputLines,
+          exitCode: null,
+        });
+      }
+      return c.json({ running: false });
     });
 
     // POST /api/scripts/:name/stop
@@ -333,6 +349,50 @@ describe("Scripts Routes", () => {
       const data = await res.json();
       expect(data.valid).toBe(false);
       expect(data.errors).toBeDefined();
+    });
+  });
+
+  describe("GET /api/scripts/:name/status", () => {
+    test("returns running: false when no process", async () => {
+      const app = createApp({});
+      const res = await app.request("/migrate.sh/status");
+
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.running).toBe(false);
+    });
+
+    test("returns running status for active process", async () => {
+      const app = createApp({
+        runningScript: {
+          name: "migrate.sh",
+          startedAt: "2025-01-01T00:00:00.000Z",
+          outputLines: 42,
+        },
+      });
+      const res = await app.request("/migrate.sh/status");
+
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.running).toBe(true);
+      expect(data.startedAt).toBe("2025-01-01T00:00:00.000Z");
+      expect(data.outputLines).toBe(42);
+      expect(data.exitCode).toBeNull();
+    });
+
+    test("returns running: false for different script", async () => {
+      const app = createApp({
+        runningScript: {
+          name: "migrate.sh",
+          startedAt: "2025-01-01T00:00:00.000Z",
+          outputLines: 10,
+        },
+      });
+      const res = await app.request("/backup.sh/status");
+
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.running).toBe(false);
     });
   });
 

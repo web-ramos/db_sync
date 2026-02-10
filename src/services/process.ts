@@ -2,7 +2,10 @@
  * Process management service - track running shell processes
  */
 
-import type { RunningProcess } from "../types";
+import type { OutputLine, RunningProcess } from "../types";
+
+/** Maximum number of output lines to buffer per process */
+const MAX_OUTPUT_LINES = 1000;
 
 /** Store of currently running processes, keyed by script name */
 const runningProcesses = new Map<string, RunningProcess>();
@@ -19,6 +22,25 @@ export function getProcess(scriptName: string): RunningProcess | undefined {
  */
 export function setProcess(scriptName: string, process: RunningProcess): void {
   runningProcesses.set(scriptName, process);
+}
+
+/**
+ * Append output line to process buffer (ring buffer)
+ */
+export function appendOutput(scriptName: string, line: OutputLine): void {
+  const proc = runningProcesses.get(scriptName);
+  if (!proc) return;
+  proc.output.push(line);
+  if (proc.output.length > MAX_OUTPUT_LINES) {
+    proc.output.shift();
+  }
+}
+
+/**
+ * Get buffered output for a process
+ */
+export function getOutput(scriptName: string): OutputLine[] {
+  return runningProcesses.get(scriptName)?.output ?? [];
 }
 
 /**

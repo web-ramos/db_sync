@@ -35,10 +35,18 @@ export interface ConfigData {
   databases: Record<string, DatabaseConfig>;
 }
 
+export interface OutputLine {
+  type: "stdout" | "stderr" | "info" | "exit";
+  data: string;
+  timestamp: number;
+}
+
 export interface RunningProcess {
   proc: ReturnType<typeof Bun.spawn>;
   script: string;
   startedAt: Date;
+  output: OutputLine[];
+  exitCode?: number;
 }
 
 export interface WebSocketData {

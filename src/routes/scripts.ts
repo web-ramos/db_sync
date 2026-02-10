@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import { SCRIPTS_DIR } from "../config";
 import { loadConfig, saveConfig } from "../services/config";
-import { getProcess, killProcess } from "../services/process";
+import { getOutput, getProcess, killProcess } from "../services/process";
 import type { Script, ScriptMeta } from "../types";
 
 const scriptsRoutes = new Hono();
@@ -149,6 +149,23 @@ scriptsRoutes.post("/:name/check", async (c) => {
   } catch (error) {
     return c.json({ error: String(error) }, 500);
   }
+});
+
+// Get script execution status
+scriptsRoutes.get("/:name/status", (c) => {
+  const name = c.req.param("name");
+  const proc = getProcess(name);
+
+  if (!proc) {
+    return c.json({ running: false });
+  }
+
+  return c.json({
+    running: true,
+    startedAt: proc.startedAt.toISOString(),
+    outputLines: proc.output.length,
+    exitCode: proc.exitCode ?? null,
+  });
 });
 
 // Stop running script

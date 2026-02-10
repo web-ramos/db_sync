@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { RunningProcess } from "../types";
-import { deleteProcess, getAllProcesses, getProcess, isRunning, killProcess, setProcess } from "./process";
+import {
+  appendOutput,
+  deleteProcess,
+  getAllProcesses,
+  getOutput,
+  getProcess,
+  isRunning,
+  killProcess,
+  setProcess,
+} from "./process";
 
 describe("Process Service", () => {
   // Create a mock process
@@ -10,6 +19,7 @@ describe("Process Service", () => {
     } as unknown as ReturnType<typeof Bun.spawn>,
     script: scriptName,
     startedAt: new Date(),
+    output: [],
   });
 
   beforeEach(() => {
@@ -105,6 +115,30 @@ describe("Process Service", () => {
     test("returns empty map when no processes", () => {
       const all = getAllProcesses();
       expect(all.size).toBe(0);
+    });
+  });
+
+  describe("appendOutput / getOutput", () => {
+    test("appends output lines to process buffer", () => {
+      const mockProc = createMockProcess("buffered.sh");
+      setProcess("buffered.sh", mockProc);
+
+      appendOutput("buffered.sh", { type: "stdout", data: "line 1", timestamp: 1000 });
+      appendOutput("buffered.sh", { type: "stderr", data: "error 1", timestamp: 2000 });
+
+      const output = getOutput("buffered.sh");
+      expect(output).toHaveLength(2);
+      expect(output[0].data).toBe("line 1");
+      expect(output[1].type).toBe("stderr");
+    });
+
+    test("returns empty array for non-existent process", () => {
+      expect(getOutput("ghost.sh")).toEqual([]);
+    });
+
+    test("ignores append for non-existent process", () => {
+      appendOutput("ghost.sh", { type: "stdout", data: "lost", timestamp: 0 });
+      expect(getOutput("ghost.sh")).toEqual([]);
     });
   });
 

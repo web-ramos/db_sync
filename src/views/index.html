@@ -207,7 +207,9 @@
       config: { scripts: {}, databases: {} },
       passwordsVisible: false,
       ws: null,
-      editor: null
+      editor: null,
+      currentScriptName: null,
+      statusPollInterval: null
     };
 
     // === API Helper ===
@@ -336,34 +338,122 @@
       lucide.createIcons();
     }
 
+    // === Terminal Helpers ===
+    function appendLines(text, className) {
+      const terminal = $('terminal');
+      // Handle \r (carriage return) — pv uses it to update progress in-place
+      const segments = text.split('\r');
+      segments.forEach((segment, si) => {
+        if (si > 0) {
+          // \r means overwrite the last line
+          const lastLine = terminal.lastElementChild;
+          if (lastLine && lastLine.className === className) {
+            lastLine.textContent = segment.split('\n')[0] || ' ';
+            // If segment also has \n after the first part, add remaining as new lines
+            const remaining = segment.split('\n').slice(1);
+            remaining.forEach((lineText, i) => {
+              if (lineText || i < remaining.length - 1) {
+                const line = document.createElement('div');
+                line.className = className;
+                line.textContent = lineText || ' ';
+                terminal.appendChild(line);
+              }
+            });
+            return;
+          }
+        }
+        // Normal \n handling
+        const lines = segment.split('\n');
+        lines.forEach((lineText, i) => {
+          if (lineText || i < lines.length - 1) {
+            const line = document.createElement('div');
+            line.className = className;
+            line.textContent = lineText || ' ';
+            terminal.appendChild(line);
+          }
+        });
+      });
+    }
+
+    function handleMessage(msg) {
+      const terminal = $('terminal');
+      if (msg.type === 'stdout') { appendLines(msg.data, 'stdout'); }
+      else if (msg.type === 'stderr') { appendLines(msg.data, 'stderr'); }
+      else if (msg.type === 'info') { appendLines(`[INFO] ${msg.data || msg.message}`, 'info'); }
+      else if (msg.type === 'exit') {
+        const line = document.createElement('div');
+        line.className = (msg.code === 0 || msg.data === '0') ? 'success' : 'stderr';
+        line.textContent = `[EXIT] Code ${msg.code ?? msg.data}`;
+        terminal.appendChild(line);
+        $('stopBtn').disabled = true;
+        stopStatusPolling();
+      }
+      else if (msg.type === 'history') {
+        // Restore buffered output on reconnect
+        msg.lines.forEach(line => handleMessage(line));
+        return; // Don't scroll after each line, scroll once at end
+      }
+      terminal.scrollTop = terminal.scrollHeight;
+    }
+
+    function connectWebSocket(name) {
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      state.ws = new WebSocket(`${protocol}//${location.host}/ws/run/${name}`);
+      state.currentScriptName = name;
+
+      state.ws.onmessage = (e) => handleMessage(JSON.parse(e.data));
+      state.ws.onclose = () => {
+        $('stopBtn').disabled = true;
+        // Start polling to detect if script is still running
+        startStatusPolling(name);
+      };
+    }
+
     function runScript(name) {
       state.ws?.close();
+      stopStatusPolling();
       $('terminal').innerHTML = '';
       const meta = state.scripts.find(s => s.name === name)?.meta;
       $('currentScript').textContent = meta?.name || name;
       $('stopBtn').disabled = false;
+      connectWebSocket(name);
+    }
 
-      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      state.ws = new WebSocket(`${protocol}//${location.host}/ws/run/${name}`);
-
-      state.ws.onmessage = (e) => {
-        const msg = JSON.parse(e.data), line = document.createElement('div');
-        if (msg.type === 'stdout') { line.className = 'stdout'; line.textContent = msg.data; }
-        else if (msg.type === 'stderr') { line.className = 'stderr'; line.textContent = msg.data; }
-        else if (msg.type === 'info') { line.className = 'info'; line.textContent = `[INFO] ${msg.message}`; }
-        else if (msg.type === 'exit') {
-          line.className = msg.code === 0 ? 'success' : 'stderr';
-          line.textContent = `[EXIT] Code ${msg.code}`;
-          $('stopBtn').disabled = true;
-        }
-        $('terminal').appendChild(line);
-        $('terminal').scrollTop = $('terminal').scrollHeight;
-      };
-      state.ws.onclose = () => $('stopBtn').disabled = true;
+    function reconnectToScript(name) {
+      state.ws?.close();
+      stopStatusPolling();
+      $('terminal').innerHTML = '';
+      const meta = state.scripts.find(s => s.name === name)?.meta;
+      $('currentScript').textContent = meta?.name || name;
+      $('stopBtn').disabled = false;
+      connectWebSocket(name);
     }
 
     function stopScript() {
       state.ws?.send(JSON.stringify({ action: 'kill' }));
+    }
+
+    // === Status Polling ===
+    function startStatusPolling(name) {
+      stopStatusPolling();
+      state.statusPollInterval = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/scripts/${name}/status`);
+          const status = await res.json();
+          if (status.running) {
+            // Script still running but WS disconnected — reconnect
+            stopStatusPolling();
+            reconnectToScript(name);
+          }
+        } catch { /* ignore fetch errors */ }
+      }, 5000);
+    }
+
+    function stopStatusPolling() {
+      if (state.statusPollInterval) {
+        clearInterval(state.statusPollInterval);
+        state.statusPollInterval = null;
+      }
     }
 
     // === Config & Credentials ===
@@ -488,6 +578,20 @@
     }
 
     // === Init ===
+    async function checkRunningScripts() {
+      // Check if any script is currently running and auto-reconnect
+      for (const script of state.scripts) {
+        try {
+          const res = await fetch(`/api/scripts/${script.name}/status`);
+          const status = await res.json();
+          if (status.running) {
+            reconnectToScript(script.name);
+            return;
+          }
+        } catch { /* ignore */ }
+      }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
       state.editor = CodeMirror.fromTextArea($('editorContent'), {
@@ -498,7 +602,12 @@
       document.documentElement.dataset.bsTheme = theme;
       state.editor.setOption('theme', theme === 'dark' ? 'dracula' : 'default');
 
-      loadConfig().then(() => { loadScripts(); renderCredentials(); });
+      loadConfig().then(() => {
+        loadScripts().then(() => {
+          renderCredentials();
+          checkRunningScripts();
+        });
+      });
     });
   </script>
 </body>

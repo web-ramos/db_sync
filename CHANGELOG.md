@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- [API] Script status endpoint (GET /api/scripts/:name/status)
+- [WS] Output buffering with ring buffer (1000 lines max)
+- [WS] History replay on WebSocket reconnect
+- [WS] 60-second process retention after exit for late reconnects
+- [UI] Auto-reconnect with 5-second status polling
+- [UI] Carriage return (\r) handling for pv progress display
+- [UI] Running script detection on page load
+- [Test] Tests for output buffering and status endpoint (64 total)
+- [Docker] Multi-stage build for smaller image
+
+### Changed
+
+- [WS] Process no longer killed on WebSocket close (allows tab switching)
+
 ## [0.1.0] - 2026-02-04
 
 ### Added

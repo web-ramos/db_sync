@@ -5,8 +5,16 @@
 import { join } from "node:path";
 import { SCRIPTS_DIR } from "./config";
 import { databasesToEnv, loadConfig } from "./services/config";
-import { deleteProcess, killProcess, setProcess } from "./services/process";
-import type { WebSocketData } from "./types";
+import { appendOutput, deleteProcess, getProcess, killProcess, setProcess } from "./services/process";
+import type { OutputLine, WebSocketData } from "./types";
+
+/**
+ * Send a message via WebSocket and buffer it for reconnect
+ */
+function sendAndBuffer(ws: { send: (data: string) => void }, scriptName: string, line: OutputLine): void {
+  appendOutput(scriptName, line);
+  ws.send(JSON.stringify(line));
+}
 
 /**
  * WebSocket handler configuration for Bun.serve
@@ -14,7 +22,23 @@ import type { WebSocketData } from "./types";
 export const websocketHandlers = {
   async open(ws: { data: WebSocketData; send: (data: string) => void; close: () => void }) {
     const { scriptName } = ws.data;
-    ws.send(JSON.stringify({ type: "info", message: `Starting: ${scriptName}` }));
+
+    // Check if script is already running (reconnect scenario)
+    const existing = getProcess(scriptName);
+    if (existing) {
+      // Send buffered output history
+      ws.send(JSON.stringify({ type: "history", lines: existing.output }));
+
+      // If process already exited, send exit code
+      if (existing.exitCode !== undefined) {
+        ws.send(JSON.stringify({ type: "exit", code: existing.exitCode }));
+        ws.close();
+      }
+      return;
+    }
+
+    const infoLine: OutputLine = { type: "info", data: `Starting: ${scriptName}`, timestamp: Date.now() };
+    ws.send(JSON.stringify(infoLine));
 
     const scriptPath = join(SCRIPTS_DIR, scriptName);
 
@@ -26,7 +50,11 @@ export const websocketHandlers = {
       const dbEnv = databasesToEnv(config.databases);
       envVars = { ...envVars, ...dbEnv };
     } catch (error) {
-      ws.send(JSON.stringify({ type: "stderr", data: `Warning: Could not load config: ${error}\n` }));
+      sendAndBuffer(ws, scriptName, {
+        type: "stderr",
+        data: `Warning: Could not load config: ${error}\n`,
+        timestamp: Date.now(),
+      });
     }
 
     const proc = Bun.spawn(["bash", scriptPath], {
@@ -40,6 +68,7 @@ export const websocketHandlers = {
       proc,
       script: scriptName,
       startedAt: new Date(),
+      output: [infoLine],
     });
 
     // Stream stdout
@@ -50,7 +79,11 @@ export const websocketHandlers = {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        ws.send(JSON.stringify({ type: "stdout", data: decoder.decode(value) }));
+        sendAndBuffer(ws, scriptName, {
+          type: "stdout",
+          data: decoder.decode(value),
+          timestamp: Date.now(),
+        });
       }
     })();
 
@@ -62,15 +95,25 @@ export const websocketHandlers = {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        ws.send(JSON.stringify({ type: "stderr", data: decoder.decode(value) }));
+        sendAndBuffer(ws, scriptName, {
+          type: "stderr",
+          data: decoder.decode(value),
+          timestamp: Date.now(),
+        });
       }
     })();
 
     // Handle process exit
     proc.exited.then((code) => {
-      deleteProcess(scriptName);
+      const proc = getProcess(scriptName);
+      if (proc) {
+        proc.exitCode = code;
+        appendOutput(scriptName, { type: "exit", data: String(code), timestamp: Date.now() });
+      }
       ws.send(JSON.stringify({ type: "exit", code }));
       ws.close();
+      // Keep process in map for 60s so reconnecting clients can see the result
+      setTimeout(() => deleteProcess(scriptName), 60_000);
     });
   },
 
@@ -80,14 +123,13 @@ export const websocketHandlers = {
 
     if (data.action === "kill") {
       if (killProcess(scriptName)) {
-        ws.send(JSON.stringify({ type: "info", message: "Process killed" }));
+        ws.send(JSON.stringify({ type: "info", data: "Process killed", timestamp: Date.now() }));
       }
     }
   },
 
-  close(ws: { data: WebSocketData }) {
-    const { scriptName } = ws.data;
-    killProcess(scriptName);
+  close(_ws: { data: WebSocketData }) {
+    // Do NOT kill process on WebSocket close — allow reconnect
   },
 };
 
