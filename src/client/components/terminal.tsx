@@ -1,22 +1,27 @@
-import { useRef } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { useSignalEffect } from "@preact/signals";
 import { terminalLines } from "../store/scripts";
 import { escapeHtml } from "../lib/format";
+import type { OutputLine } from "../types";
 
 export function Terminal() {
   const ref = useRef<HTMLDivElement>(null);
+  const [lines, setLines] = useState<OutputLine[]>([]);
 
-  // Auto-scroll when new lines arrive (signal-aware)
+  // Bridge signal → local state to trigger re-renders + auto-scroll
   useSignalEffect(() => {
-    void terminalLines.value.length;
-    if (ref.current) {
-      ref.current.scrollTop = ref.current.scrollHeight;
-    }
+    const current = terminalLines.value;
+    setLines(current);
+    requestAnimationFrame(() => {
+      if (ref.current) {
+        ref.current.scrollTop = ref.current.scrollHeight;
+      }
+    });
   });
 
   return (
     <div ref={ref} class="terminal">
-      {terminalLines.value.map((line, i) => {
+      {lines.map((line, i) => {
         if (line.type === "phase_start") {
           return (
             <div key={i} class="phase-marker">

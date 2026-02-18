@@ -50,8 +50,9 @@ function writeTempScript(scriptId: number, phaseOrder: number, content: string, 
     "",
     body,
     "",
-    `# Save env for next phases (export -p safely quotes values with special chars)`,
-    `export -p | grep -v ' _=' | grep -v ' SHLVL=' | grep -v ' PWD=' > "${sharedEnvPath}" 2>/dev/null || true`,
+    `# Export all shell variables, then save for next phases`,
+    `for __v in $(compgen -v); do export "$__v" 2>/dev/null; done`,
+    `export -p | grep -v ' _=' | grep -v ' SHLVL=' | grep -v ' PWD=' | grep -v ' __v=' | grep -v ' BASH' | grep -v ' FUNCNAME=' | grep -v ' GROUPS=' > "${sharedEnvPath}" 2>/dev/null || true`,
   ].join("\n");
 
   writeFileSync(tmpPath, script, { mode: 0o755 });

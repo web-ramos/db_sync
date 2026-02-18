@@ -199,7 +199,7 @@ function DumpSelector({ dumps }: { dumps: ReturnType<typeof getTrackedDumps> }) 
       >
         <Database size={14} /> Use Dump
       </button>
-      <ul class="dropdown-menu dropdown-menu-end" style={{ minWidth: "320px" }}>
+      <ul class="dropdown-menu" style={{ minWidth: "320px", right: 0, left: "auto" }}>
         {selectedDumpId.value && (
           <li>
             <a

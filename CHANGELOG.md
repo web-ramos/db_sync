@@ -42,7 +42,9 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - [WS] Env sharing between phases uses `export -p` to safely quote multiline values
-- [UI] Terminal reactivity via `useSignalEffect` for real-time output streaming
+- [WS] Local shell variables (DUMP_FILE) now exported before saving shared env
+- [UI] Terminal reactivity via `useSignalEffect` + `useState` bridge for real-time output
+- [UI] Dump selector dropdown aligned to right edge to prevent horizontal overflow
 
 ### Changed
 
