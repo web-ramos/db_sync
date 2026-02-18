@@ -1,0 +1,27 @@
+services:
+  db_sync_ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: db_sync_ui
+    ports:
+      - "8765:3000"
+    environment:
+      - PORT=3000
+      - SCRIPTS_DIR=/app/db-scripts
+      - CONFIG_FILE=/app/config.json
+      - DB_FILE=/app/data/db-sync.sqlite
+    volumes:
+      - "./src:/app/src"
+      - "./public:/app/public"
+      - "./build.ts:/app/build.ts"
+      - "./ramos/db-scripts:/app/db-scripts"
+      - "./ramos/config.json:/app/config.json"
+      - "./ramos/db_sync_data:/app/data"
+    networks:
+      - sa_network
+    command: ["bun", "run", "--watch", "src/index.ts"]
+
+networks:
+  sa_network:
+    external: true

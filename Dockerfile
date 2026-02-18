@@ -24,14 +24,21 @@ WORKDIR /app
 COPY package.json bun.lockb* ./
 RUN bun install --frozen-lockfile || bun install
 
-# Copy source
+# Copy source and build config
 COPY src ./src
-COPY tsconfig.json ./
+COPY tsconfig.json build.ts ./
+
+# Build frontend
+RUN bun run build.ts
+
+# Create data directory for SQLite
+RUN mkdir -p /app/data
 
 # Environment
 ENV PORT=3000
 ENV SCRIPTS_DIR=/app/db-scripts
 ENV CONFIG_FILE=/app/config.json
+ENV DB_FILE=/app/data/db-sync.sqlite
 
 EXPOSE 3000
 

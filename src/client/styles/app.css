@@ -1,0 +1,63 @@
+@import "bootstrap/dist/css/bootstrap.min.css";
+
+/* Theme variables */
+:root {
+  --terminal-bg: #1e1e1e;
+  --terminal-text: #d4d4d4;
+}
+[data-bs-theme="dark"] {
+  --terminal-bg: #0d1117;
+  --terminal-text: #c9d1d9;
+}
+
+/* Terminal */
+.terminal {
+  background: var(--terminal-bg);
+  color: var(--terminal-text);
+  font-family: "Consolas", "Monaco", monospace;
+  font-size: 13px;
+  padding: 1rem;
+  height: 400px;
+  overflow-y: auto;
+  border-radius: 4px;
+}
+.terminal .stdout { color: var(--terminal-text); }
+.terminal .stderr { color: #f14c4c; }
+.terminal .info { color: #3794ff; }
+.terminal .success { color: #89d185; }
+.terminal .phase-marker {
+  color: #dcdcaa;
+  font-weight: bold;
+  border-top: 1px solid #333;
+  padding-top: 4px;
+  margin-top: 4px;
+}
+
+/* Scripts */
+.script-item { cursor: pointer; transition: background 0.15s; }
+.script-item:hover { background: var(--bs-tertiary-bg); }
+.script-item.active { background: var(--bs-secondary-bg); }
+
+/* UI elements */
+.password-field { font-family: monospace; }
+.nav-tabs .nav-link { cursor: pointer; }
+.badge-dangerous { background: transparent; }
+.theme-toggle { cursor: pointer; font-size: 1.2rem; }
+.script-meta { font-size: 0.85rem; }
+.script-meta .badge { font-size: 0.7rem; }
+.phase-header { cursor: pointer; }
+.phase-header:hover { background: var(--bs-tertiary-bg); }
+.phase-badge { font-size: 0.7rem; text-transform: uppercase; }
+.var-row input { font-size: 0.85rem; }
+.var-sidebar { max-height: 600px; overflow-y: auto; }
+.run-status { font-size: 0.8rem; }
+.run-status .badge { font-size: 0.7rem; }
+.phase-check { width: 1.2em; height: 1.2em; }
+
+/* Spin animation for loader icons */
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 1s linear infinite; }
+
+/* CodeMirror overrides */
+.cm-editor { min-height: 120px; font-size: 13px; }
+.cm-editor .cm-scroller { overflow: auto; }

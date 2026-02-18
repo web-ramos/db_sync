@@ -1,160 +1,269 @@
 /**
- * Scripts API routes
+ * Scripts API routes - SQLite-based with phases and variables
  */
 
-import { readFile, readdir, unlink, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { Hono } from "hono";
-import { SCRIPTS_DIR } from "../config";
-import { loadConfig, saveConfig } from "../services/config";
-import { getOutput, getProcess, killProcess } from "../services/process";
-import type { Script, ScriptMeta } from "../types";
+import {
+  createPhase,
+  createScript,
+  deletePhase,
+  deleteScript,
+  getAllScripts,
+  getPhase,
+  getPhases,
+  getRunsByScript,
+  getScript,
+  getScriptVariables,
+  getScriptWithPhases,
+  reorderPhases,
+  saveScriptVariables,
+  updatePhase,
+  updateScript,
+} from "../services/database";
+import { getProcess, killProcess } from "../services/process";
+import {
+  PhaseReorderSchema,
+  PhaseSchema,
+  PhaseUpdateSchema,
+  ScriptSchema,
+  ScriptUpdateSchema,
+  VariablesBatchSchema,
+} from "../services/schema";
 
 const scriptsRoutes = new Hono();
 
-// List scripts (with metadata from config)
-scriptsRoutes.get("/", async (c) => {
-  try {
-    const files = await readdir(SCRIPTS_DIR);
-    const config = await loadConfig();
-    const scripts: Script[] = [];
-
-    for (const file of files) {
-      if (file.endsWith(".sh")) {
-        const filePath = join(SCRIPTS_DIR, file);
-        const stat = await Bun.file(filePath).stat();
-        scripts.push({
-          name: file,
-          path: filePath,
-          size: stat?.size || 0,
-          modified: stat?.mtime?.toISOString() || "",
-          meta: config.scripts[file] || undefined,
-        });
-      }
-    }
-
-    return c.json(scripts);
-  } catch (error) {
-    return c.json({ error: String(error) }, 500);
-  }
+// List all scripts (with phase count)
+scriptsRoutes.get("/", (c) => {
+  const scripts = getAllScripts();
+  return c.json(scripts);
 });
 
-// Get script content
-scriptsRoutes.get("/:name", async (c) => {
-  const name = c.req.param("name");
-  const filePath = join(SCRIPTS_DIR, name);
+// Get script with phases and variables
+scriptsRoutes.get("/:id", (c) => {
+  const id = Number(c.req.param("id"));
+  if (Number.isNaN(id)) return c.json({ error: "Invalid script id" }, 400);
 
-  try {
-    const content = await readFile(filePath, "utf-8");
-    const config = await loadConfig();
-    return c.json({ name, content, meta: config.scripts[name] || null });
-  } catch {
+  const script = getScriptWithPhases(id);
+  if (!script) {
     return c.json({ error: "Script not found" }, 404);
   }
-});
-
-// Save script content
-scriptsRoutes.put("/:name", async (c) => {
-  const name = c.req.param("name");
-  const filePath = join(SCRIPTS_DIR, name);
-  const { content } = await c.req.json<{ content: string }>();
-
-  try {
-    await writeFile(filePath, content, "utf-8");
-    return c.json({ success: true });
-  } catch (error) {
-    return c.json({ error: String(error) }, 500);
-  }
-});
-
-// Save script metadata
-scriptsRoutes.put("/:name/meta", async (c) => {
-  const name = c.req.param("name");
-  const meta = await c.req.json<ScriptMeta>();
-
-  try {
-    const config = await loadConfig();
-    config.scripts[name] = meta;
-    await saveConfig(config);
-    return c.json({ success: true });
-  } catch (error) {
-    return c.json({ error: String(error) }, 500);
-  }
+  return c.json(script);
 });
 
 // Create script
 scriptsRoutes.post("/", async (c) => {
-  const { name, content, meta } = await c.req.json<{ name: string; content: string; meta?: ScriptMeta }>();
+  const body = await c.req.json();
+  const parsed = ScriptSchema.safeParse(body);
 
-  if (!name.endsWith(".sh")) {
-    return c.json({ error: "Script name must end with .sh" }, 400);
+  if (!parsed.success) {
+    return c.json({ error: "Validation failed", details: parsed.error.issues }, 400);
   }
 
-  const filePath = join(SCRIPTS_DIR, name);
+  const id = createScript(parsed.data);
 
-  try {
-    await writeFile(filePath, content, "utf-8");
-    await Bun.spawn(["chmod", "+x", filePath]).exited;
-
-    // Save metadata if provided
-    if (meta) {
-      const config = await loadConfig();
-      config.scripts[name] = meta;
-      await saveConfig(config);
+  // Create initial phases if provided
+  if (body.phases && Array.isArray(body.phases)) {
+    for (const phase of body.phases) {
+      const phaseParsed = PhaseSchema.safeParse(phase);
+      if (phaseParsed.success) {
+        createPhase(id, phaseParsed.data);
+      }
     }
-
-    return c.json({ success: true, name });
-  } catch (error) {
-    return c.json({ error: String(error) }, 500);
   }
+
+  return c.json({ success: true, id });
+});
+
+// Update script metadata
+scriptsRoutes.put("/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (Number.isNaN(id)) return c.json({ error: "Invalid script id" }, 400);
+
+  const body = await c.req.json();
+  const parsed = ScriptUpdateSchema.safeParse(body);
+
+  if (!parsed.success) {
+    return c.json({ error: "Validation failed", details: parsed.error.issues }, 400);
+  }
+
+  if (!getScript(id)) {
+    return c.json({ error: "Script not found" }, 404);
+  }
+
+  updateScript(id, parsed.data);
+  return c.json({ success: true });
 });
 
 // Delete script
-scriptsRoutes.delete("/:name", async (c) => {
-  const name = c.req.param("name");
-  const filePath = join(SCRIPTS_DIR, name);
+scriptsRoutes.delete("/:id", (c) => {
+  const id = Number(c.req.param("id"));
+  if (Number.isNaN(id)) return c.json({ error: "Invalid script id" }, 400);
 
-  try {
-    await unlink(filePath);
-
-    // Remove metadata
-    const config = await loadConfig();
-    delete config.scripts[name];
-    await saveConfig(config);
-
+  if (deleteScript(id)) {
     return c.json({ success: true });
-  } catch {
-    return c.json({ error: "Script not found" }, 404);
   }
+  return c.json({ error: "Script not found" }, 404);
 });
 
-// Check script syntax (bash -n)
-scriptsRoutes.post("/:name/check", async (c) => {
-  const name = c.req.param("name");
-  const filePath = join(SCRIPTS_DIR, name);
+// === Phases ===
+
+// List phases for script
+scriptsRoutes.get("/:id/phases", (c) => {
+  const id = Number(c.req.param("id"));
+  if (Number.isNaN(id)) return c.json({ error: "Invalid script id" }, 400);
+
+  const script = getScript(id);
+  if (!script) {
+    return c.json({ error: "Script not found" }, 404);
+  }
+  return c.json(getPhases(script.id));
+});
+
+// Create phase
+scriptsRoutes.post("/:id/phases", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (Number.isNaN(id)) return c.json({ error: "Invalid script id" }, 400);
+
+  const script = getScript(id);
+  if (!script) {
+    return c.json({ error: "Script not found" }, 404);
+  }
+
+  const body = await c.req.json();
+  const parsed = PhaseSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Validation failed", details: parsed.error.issues }, 400);
+  }
+
+  const phaseId = createPhase(script.id, parsed.data);
+  return c.json({ success: true, id: phaseId });
+});
+
+// Update phase
+scriptsRoutes.put("/:id/phases/:phaseId", async (c) => {
+  const phaseId = Number(c.req.param("phaseId"));
+  const phase = getPhase(phaseId);
+  if (!phase) {
+    return c.json({ error: "Phase not found" }, 404);
+  }
+
+  const body = await c.req.json();
+  const parsed = PhaseUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Validation failed", details: parsed.error.issues }, 400);
+  }
+
+  updatePhase(phaseId, parsed.data);
+  return c.json({ success: true });
+});
+
+// Delete phase
+scriptsRoutes.delete("/:id/phases/:phaseId", (c) => {
+  const phaseId = Number(c.req.param("phaseId"));
+  if (deletePhase(phaseId)) {
+    return c.json({ success: true });
+  }
+  return c.json({ error: "Phase not found" }, 404);
+});
+
+// Reorder phases
+scriptsRoutes.put("/:id/phases/reorder", async (c) => {
+  const body = await c.req.json();
+  const parsed = PhaseReorderSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Validation failed", details: parsed.error.issues }, 400);
+  }
+
+  reorderPhases(parsed.data);
+  return c.json({ success: true });
+});
+
+// === Variables ===
+
+// Get script variables
+scriptsRoutes.get("/:id/variables", (c) => {
+  const id = Number(c.req.param("id"));
+  if (Number.isNaN(id)) return c.json({ error: "Invalid script id" }, 400);
+
+  const script = getScript(id);
+  if (!script) {
+    return c.json({ error: "Script not found" }, 404);
+  }
+  return c.json(getScriptVariables(script.id));
+});
+
+// Save script variables (batch replace)
+scriptsRoutes.put("/:id/variables", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (Number.isNaN(id)) return c.json({ error: "Invalid script id" }, 400);
+
+  const script = getScript(id);
+  if (!script) {
+    return c.json({ error: "Script not found" }, 404);
+  }
+
+  const body = await c.req.json();
+  const parsed = VariablesBatchSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Validation failed", details: parsed.error.issues }, 400);
+  }
+
+  saveScriptVariables(script.id, parsed.data);
+  return c.json({ success: true });
+});
+
+// === Runs history for this script ===
+
+scriptsRoutes.get("/:id/runs", (c) => {
+  const id = Number(c.req.param("id"));
+  if (Number.isNaN(id)) return c.json({ error: "Invalid script id" }, 400);
+
+  const script = getScript(id);
+  if (!script) {
+    return c.json({ error: "Script not found" }, 404);
+  }
+  return c.json(getRunsByScript(script.id));
+});
+
+// === Syntax Check ===
+
+scriptsRoutes.post("/:id/check", (c) => {
+  const id = Number(c.req.param("id"));
+  if (Number.isNaN(id)) return c.json({ error: "Invalid script id" }, 400);
+
+  const script = getScriptWithPhases(id);
+  if (!script) {
+    return c.json({ error: "Script not found" }, 404);
+  }
+
+  // Concatenate all phase contents for syntax check
+  const fullContent = script.phases.map((p) => p.content).join("\n");
+  const tmpPath = join(tmpdir(), `check_${id}_${Date.now()}.sh`);
 
   try {
-    const proc = Bun.spawn(["bash", "-n", filePath], {
+    writeFileSync(tmpPath, fullContent, { mode: 0o755 });
+    const proc = Bun.spawnSync(["bash", "-n", tmpPath], {
       stdout: "pipe",
       stderr: "pipe",
     });
 
-    const exitCode = await proc.exited;
-    const stderr = await new Response(proc.stderr).text();
-
     return c.json({
-      valid: exitCode === 0,
-      errors: stderr || null,
+      valid: proc.exitCode === 0,
+      errors: proc.stderr.toString() || null,
     });
   } catch (error) {
     return c.json({ error: String(error) }, 500);
   }
 });
 
-// Get script execution status
-scriptsRoutes.get("/:name/status", (c) => {
-  const name = c.req.param("name");
-  const proc = getProcess(name);
+// === Process Status ===
+
+scriptsRoutes.get("/:id/status", (c) => {
+  const id = c.req.param("id");
+  const proc = getProcess(id);
 
   if (!proc) {
     return c.json({ running: false });
@@ -169,13 +278,11 @@ scriptsRoutes.get("/:name/status", (c) => {
 });
 
 // Stop running script
-scriptsRoutes.post("/:name/stop", async (c) => {
-  const name = c.req.param("name");
-
-  if (killProcess(name)) {
+scriptsRoutes.post("/:id/stop", (c) => {
+  const id = c.req.param("id");
+  if (killProcess(id)) {
     return c.json({ success: true, message: "Process killed" });
   }
-
   return c.json({ error: "No running process found" }, 404);
 });
 

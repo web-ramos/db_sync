@@ -40,3 +40,4 @@ docker-compose.yml
 # Build
 dist/
 build/
+public/

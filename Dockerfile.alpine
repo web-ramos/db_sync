@@ -1,0 +1,26 @@
+FROM oven/bun:alpine
+
+# Install MariaDB client (MySQL-compatible) and utilities
+# Note: Alpine uses MariaDB, some MySQL-specific options may not work:
+#   - --set-gtid-purged=OFF (not supported)
+#   - Use mariadb-dump instead of mysqldump
+RUN apk add --no-cache mariadb-client bash pv
+
+WORKDIR /app
+
+# Copy package files
+COPY package.json bun.lockb* ./
+RUN bun install --frozen-lockfile || bun install
+
+# Copy source
+COPY src ./src
+COPY tsconfig.json ./
+
+# Environment
+ENV PORT=3000
+ENV SCRIPTS_DIR=/app/db-scripts
+ENV CONFIG_FILE=/app/config.json
+
+EXPOSE 3000
+
+CMD ["bun", "run", "src/index.ts"]
