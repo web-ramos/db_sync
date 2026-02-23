@@ -52,7 +52,7 @@ function writeTempScript(scriptId: number, phaseOrder: number, content: string, 
     "",
     `# Export all shell variables, then save for next phases`,
     `for __v in $(compgen -v); do export "$__v" 2>/dev/null; done`,
-    `export -p | grep -v ' _=' | grep -v ' SHLVL=' | grep -v ' PWD=' | grep -v ' __v=' | grep -v ' BASH' | grep -v ' FUNCNAME=' | grep -v ' GROUPS=' > "${sharedEnvPath}" 2>/dev/null || true`,
+    `export -p | grep -v ' _=' | grep -v ' SHLVL=' | grep -v ' PWD=' | grep -v ' __v=' | grep -v ' BASH' | grep -v ' FUNCNAME=' | grep -v ' GROUPS=' | grep -v ' EUID=' | grep -v ' UID=' | grep -v ' PPID=' | grep -v 'declare -[^ ]*r' > "${sharedEnvPath}" 2>/dev/null || true`,
   ].join("\n");
 
   writeFileSync(tmpPath, script, { mode: 0o755 });

@@ -41,6 +41,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- [WS] Filter readonly bash variables (EUID, UID, PPID) from shared env between phases
 - [WS] Env sharing between phases uses `export -p` to safely quote multiline values
 - [WS] Local shell variables (DUMP_FILE) now exported before saving shared env
 - [UI] Terminal reactivity via `useSignalEffect` + `useState` bridge for real-time output
