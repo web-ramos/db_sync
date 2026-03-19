@@ -15,6 +15,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libncurses6 \
     openssl \
     libssl3 \
+    rsync \
+    openssh-client \
     && rm -rf /var/lib/apt/lists/* \
     && ldconfig
 

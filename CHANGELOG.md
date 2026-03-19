@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- [Docker] Add rsync and openssh-client for media sync over SSH
 - [DB] SQLite storage via bun:sqlite (databases, scripts, phases, variables, runs)
 - [DB] Zod v4 schema validation for all API inputs
 - [DB] Migration service from config.json + .sh files to SQLite (POST /api/migrate)
